@@ -4,6 +4,8 @@ import { DatabaseService } from '../db/database.service.js';
 
 export interface Health {
   version: string;
+  /** The git commit the image was built from (GIT_SHA), or 'dev'. The deploy waits for it. */
+  commit: string;
   database: 'up' | 'down';
 }
 
@@ -18,7 +20,11 @@ export class HealthController {
   @Get()
   async check(): Promise<Health> {
     const up = await this.database.isUp();
-    const body: Health = { version, database: up ? 'up' : 'down' };
+    const body: Health = {
+      version,
+      commit: process.env.GIT_SHA ?? 'dev',
+      database: up ? 'up' : 'down',
+    };
     if (!up) throw new HttpException(body, HttpStatus.SERVICE_UNAVAILABLE);
     return body;
   }

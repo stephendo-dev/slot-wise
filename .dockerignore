@@ -1,0 +1,15 @@
+# Only what the API image needs is sent to the build. Never secrets.
+**/node_modules
+**/dist
+**/.next
+**/*.tsbuildinfo
+.git
+.github
+.env
+.env*.local
+.lighthouseci
+.DS_Store
+e2e
+test-results
+playwright-report
+apps/web
