@@ -1,0 +1,151 @@
+name: Deploy
+
+# A green CI run of a push to main releases that commit: migrations, then the
+# API image on Render, then the web app on Vercel, then a smoke check through
+# the web URL. Run by hand (workflow_dispatch) to redeploy main.
+#
+# Secrets: DATABASE_URL (production, direct connection), RENDER_DEPLOY_HOOK_URL,
+# VERCEL_TOKEN, VERCEL_ORG_ID, VERCEL_PROJECT_ID.
+# Variables: API_URL (the Render service URL), WEB_URL (the Vercel production URL).
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  SHA: ${{ github.event.workflow_run.head_sha || github.sha }}
+  IMAGE: ghcr.io/${{ github.repository_owner }}/slot-wise-api
+
+jobs:
+  migrate:
+    name: migrate
+    if: >-
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install the API
+        run: pnpm install --frozen-lockfile --filter api...
+
+      - name: Apply the migrations to production
+        run: pnpm db:migrate
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+
+  api:
+    name: api
+    needs: migrate
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - name: Build and push the image
+        id: image
+        run: |
+          echo "$GITHUB_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker build -f apps/api/Dockerfile --build-arg "GIT_SHA=$SHA" \
+            -t "$IMAGE:$SHA" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$SHA"
+          docker push "$IMAGE:latest"
+          digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$IMAGE:$SHA")
+          echo "ref=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $digest" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Deploy the image on Render
+        run: |
+          encoded=$(jq -rn --arg v "$REF" '$v|@uri')
+          curl -fsS -X POST "${HOOK}&imgURL=${encoded}" -o /dev/null
+        env:
+          HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
+          REF: ${{ steps.image.outputs.ref }}
+
+      - name: Wait for Render to serve this commit
+        run: |
+          # A free instance may be asleep; the deploy itself takes a few minutes.
+          for i in $(seq 1 60); do
+            commit=$(curl -fsS --max-time 60 "$API_URL/health" | jq -r .commit || true)
+            if [ "$commit" = "$SHA" ]; then echo "Render serves $SHA"; exit 0; fi
+            echo "Render serves ${commit:-nothing yet}, waiting"
+            sleep 15
+          done
+          echo "::error::Render did not serve $SHA within 15 minutes"
+          exit 1
+        env:
+          API_URL: ${{ vars.API_URL }}
+
+  web:
+    name: web
+    needs: api
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      VERCEL_ORG_ID: ${{ secrets.VERCEL_ORG_ID }}
+      VERCEL_PROJECT_ID: ${{ secrets.VERCEL_PROJECT_ID }}
+      VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      # The Vercel project's Root Directory is apps/web; the CLI runs from the
+      # repository root and reads API_URL from the project's production env.
+      - name: Build and deploy on Vercel
+        run: |
+          pnpm dlx vercel@69.1.0 pull --yes --environment=production --token="$VERCEL_TOKEN"
+          pnpm dlx vercel@69.1.0 build --prod --token="$VERCEL_TOKEN"
+          pnpm dlx vercel@69.1.0 deploy --prebuilt --prod --token="$VERCEL_TOKEN"
+
+  smoke:
+    name: smoke
+    needs: web
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET /api/health through the web URL
+        run: |
+          body=$(curl -fsS --retry 5 --retry-delay 10 --retry-all-errors --max-time 90 "$WEB_URL/api/health")
+          echo "$body"
+          test "$(echo "$body" | jq -r .database)" = up
+          test "$(echo "$body" | jq -r .commit)" = "$SHA"
+        env:
+          WEB_URL: ${{ vars.WEB_URL }}
