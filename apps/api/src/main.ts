@@ -4,9 +4,11 @@ import { AppModule } from './app.module.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  // Cloud Run puts one proxy in front: without this every client looks like it
-  // has the proxy's address, which breaks the per-client login rate limit.
-  app.set('trust proxy', 1);
+  // The rate limits key on the client address. In production a request passes
+  // two proxies: the Vercel rewrite (which sets X-Forwarded-For to the visitor)
+  // and Render's load balancer (which appends Vercel's address). TRUST_PROXY_HOPS
+  // is how many of them to trust: 2 on Render behind Vercel, 1 by default.
+  app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
   app.enableShutdownHooks();
   await app.listen(Number(process.env.PORT ?? 4000));
 }

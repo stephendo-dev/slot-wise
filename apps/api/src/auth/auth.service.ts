@@ -115,7 +115,7 @@ export class AuthService {
     const hash = row?.user.passwordHash ?? (await unknownAccountHash);
     const valid = await argon2.verify(hash, input.password);
     if (!row || !valid) {
-      this.limiter.recordFailure(key);
+      this.limiter.record(key);
       throw new UnauthorizedException('Invalid email or password');
     }
 
