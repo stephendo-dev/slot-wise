@@ -11,9 +11,11 @@ allowBuilds:
   esbuild: false
   argon2: false
 
-# Fixed versions for build-time dependencies of @lhci/cli and @nestjs/cli (see SECURITY.md).
+# Fixed versions for build-time dependencies of @lhci/cli and @nestjs/cli, and for
+# cross-spawn under argon2 > cross-env (see SECURITY.md).
 overrides:
   tmp: '>=0.2.6'
   basic-ftp: '>=6.2.1'
   uuid: '>=11.1.1'
   minimatch@<11: '>=11.0.1'
+  cross-spawn@7: '^7.1.2'
