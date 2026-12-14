@@ -2,14 +2,57 @@
 
 Online booking for small service businesses: a booking page for customers, a calendar for every staff member, and one dashboard for the owner.
 
-A portfolio project by [Stephen Do](https://www.upwork.com/freelancers/~013960591e075236da). The live demo and the full feature list arrive with the next milestones.
+A portfolio project by [Stephen Do](https://www.upwork.com/freelancers/~013960591e075236da).
+
+A salon, tutor, clinic or consultant signs up, adds staff, services and working hours, and gets a public booking page. Customers pick a service, a staff member or "anyone", and a free time slot, and book without an account; a private link lets them cancel. The owner sees the day's bookings per staff member, and each staff member sees their own. Every business's data is invisible to every other one, and the database itself refuses a double booking. **Try as business owner** on the landing page opens a seeded demo salon in one click; the demo is restored to its seed every night.
+
+The API runs on a free instance that sleeps when idle: the first click after a quiet spell can take up to a minute while it wakes.
+
+| Landing page                                                                            | Booking page                                                                 |
+| --------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| ![Landing page](docs/screenshots/landing.png)                                           | ![Booking page: service, staff and free times](docs/screenshots/booking.png) |
+| **Confirmation**                                                                        | **Owner dashboard**                                                          |
+| ![Booking confirmation with the private cancel link](docs/screenshots/confirmation.png) | ![Bookings of one day, grouped by staff](docs/screenshots/dashboard.png)     |
 
 ## Stack
 
-- **Web**: Next.js 16 (App Router), TypeScript, Tailwind CSS
-- **API**: NestJS 12, TypeScript
-- **Shared**: types and helpers used by both
-- **Quality**: Vitest, oxlint and ESLint, Prettier, Lighthouse CI with a 95 budget on every pull request
+- **Web**: Next.js 16 (App Router), TypeScript, Tailwind CSS, on Vercel
+- **API**: NestJS 12, TypeScript, Drizzle ORM, argon2, as a Docker image on Render
+- **Database**: PostgreSQL on Neon; an exclusion constraint blocks overlapping bookings
+- **Shared**: types and Zod schemas used by both
+- **Quality**: Vitest unit and API tests against a real Postgres, a Playwright booking test, oxlint and ESLint, Prettier, `pnpm audit`, Lighthouse CI with a 95 budget on every push
+
+## Architecture
+
+```mermaid
+flowchart LR
+  visitor([Visitor]) --> web["Vercel<br/>Next.js web app"]
+  web -- "/api/* rewrite<br/>(session cookie stays on the web origin)" --> api["Render<br/>NestJS API (Docker)"]
+  api --> db[("Neon<br/>PostgreSQL")]
+  subgraph actions [GitHub Actions]
+    ci[CI: checks, tests, Lighthouse] --> deploy[Deploy: migrate, API image, web, smoke check]
+    reset[Daily demo reset 03:00 UTC]
+  end
+  deploy -- migrations --> db
+  deploy -- "image (GHCR) via deploy hook" --> api
+  deploy -- "vercel deploy --prebuilt" --> web
+  reset -- "POST /demo/reset" --> api
+```
+
+## Deploy
+
+A green CI run of a push to `main` starts `.github/workflows/deploy.yml`: it applies the migrations to production, builds and pushes the API image to GHCR, deploys that image on Render and waits until `/health` reports the new commit, deploys the web app on Vercel, then checks `/api/health` through the web URL. `.github/workflows/demo-reset.yml` restores the demo every day at 03:00 UTC.
+
+Configuration, names only (values live in GitHub, Render and Vercel, never in the repository):
+
+| Where              | Names                                                                                                               |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
+| GitHub Secrets     | `DATABASE_URL`, `RENDER_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `DEMO_RESET_SECRET` |
+| GitHub Variables   | `API_URL` (Render service), `WEB_URL` (Vercel production)                                                           |
+| Render environment | `DATABASE_URL`, `DEMO_RESET_SECRET`, `TRUST_PROXY_HOPS=2`                                                           |
+| Vercel env         | `API_URL`                                                                                                           |
+
+The image runs anywhere Docker does: `docker build -f apps/api/Dockerfile .` from the repository root.
 
 Landing page, Lighthouse on mobile: Performance 99, Accessibility 100, Best Practices 100, SEO 100.
 
@@ -41,7 +84,7 @@ pnpm db:down
 
 `GET /health` on the API returns the version and `database: up`, or `503` and `database: down`.
 
-Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout` and `GET /auth/me`. A session is a random token in an httpOnly, Secure, SameSite=Lax cookie; the database keeps only its SHA-256. Passwords are hashed with argon2id. Failed logins are limited to 5 per client address and email in 15 minutes.
+Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout` and `GET /auth/me`. A session is a random token in an httpOnly, Secure, SameSite=Lax cookie; the database keeps only its SHA-256. Passwords are hashed with argon2id. Failed logins are limited to 5 per client address and email in 15 minutes, and the demo login to 20 per address in 15 minutes.
 
 Checks, as CI runs them:
 
@@ -53,6 +96,7 @@ pnpm test
 pnpm build
 pnpm test:e2e     # Playwright books through the page (needs pnpm build, pnpm db:up, pnpm db:migrate:test and Chrome)
 pnpm lighthouse   # runs against the production build
+pnpm screenshots  # retakes docs/screenshots (needs pnpm build, pnpm db:up, pnpm db:migrate:test)
 ```
 
 ## Layout
