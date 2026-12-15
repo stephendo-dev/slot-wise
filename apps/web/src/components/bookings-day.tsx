@@ -2,8 +2,8 @@
 
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import type { DayBookings } from '@slotwise/shared';
-import { formatTime } from '@/lib/format';
+import type { DayBookings, PaymentState } from '@slotwise/shared';
+import { formatPrice, formatTime } from '@/lib/format';
 import { Alert, Card, smallButton, useMutation } from './manager-ui';
 
 export function DateForm({ date }: { date: string }) {
@@ -62,7 +62,8 @@ export function BookingsDay({
                 <div className="flex items-start justify-between gap-4">
                   <div
                     className={
-                      booking.status === 'cancelled'
+                      booking.status === 'cancelled' ||
+                      booking.status === 'expired'
                         ? 'text-slate-500 line-through'
                         : ''
                     }
@@ -76,9 +77,16 @@ export function BookingsDay({
                       {booking.customerName} · {booking.customerPhone} ·{' '}
                       {booking.customerEmail}
                     </p>
+                    <PaymentBadge
+                      payment={booking.payment}
+                      depositCents={booking.depositCents}
+                    />
                   </div>
-                  {booking.status === 'cancelled' ? (
-                    <span className="text-sm text-slate-600">Cancelled</span>
+                  {booking.status === 'cancelled' ||
+                  booking.status === 'expired' ? (
+                    <span className="text-sm text-slate-600">
+                      {booking.status === 'cancelled' ? 'Cancelled' : 'Expired'}
+                    </span>
                   ) : canCancel ? (
                     <button
                       type="button"
@@ -107,5 +115,46 @@ export function BookingsDay({
         </section>
       ))}
     </div>
+  );
+}
+
+const BADGES: Record<
+  Exclude<PaymentState, 'none'>,
+  { label: (amount: string) => string; className: string }
+> = {
+  paid: {
+    label: (amount) => `Deposit ${amount} paid`,
+    className: 'bg-emerald-50 text-emerald-800',
+  },
+  awaiting: {
+    label: (amount) => `Awaiting ${amount} deposit`,
+    className: 'bg-amber-50 text-amber-900',
+  },
+  unpaid: {
+    label: () => 'Deposit not paid',
+    className: 'bg-slate-100 text-slate-700',
+  },
+  lost: {
+    label: (amount) =>
+      `Paid ${amount} after the slot was taken: refund in Stripe`,
+    className: 'bg-red-50 text-red-800',
+  },
+};
+
+function PaymentBadge({
+  payment,
+  depositCents,
+}: {
+  payment: PaymentState;
+  depositCents: number;
+}) {
+  if (payment === 'none') return null;
+  const badge = BADGES[payment];
+  return (
+    <p
+      className={`mt-1 inline-block rounded px-2 py-0.5 text-xs font-medium no-underline ${badge.className}`}
+    >
+      {badge.label(formatPrice(depositCents))}
+    </p>
   );
 }

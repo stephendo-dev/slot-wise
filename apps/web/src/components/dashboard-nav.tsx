@@ -33,6 +33,9 @@ export function DashboardNav({
             <Link href="/dashboard/services" className={linkClass}>
               Services
             </Link>
+            <Link href="/dashboard/plan" className={linkClass}>
+              Plan
+            </Link>
           </>
         ) : null}
         <span className="ml-auto">

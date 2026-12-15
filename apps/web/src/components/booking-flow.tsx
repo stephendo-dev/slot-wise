@@ -50,7 +50,10 @@ export function BookingFlow({ business }: { business: PublicBusiness }) {
       phone: data.get('phone'),
     });
     if (result.ok) {
-      router.push(`/booking/${(result.body as BookingCreated).manageToken}`);
+      const created = result.body as BookingCreated;
+      // A deposit is due: pay on Stripe's page, which comes back to the booking.
+      if (created.checkoutUrl) window.location.assign(created.checkoutUrl);
+      else router.push(`/booking/${created.manageToken}`);
       return;
     }
     setMessage(result.message);
@@ -84,6 +87,9 @@ export function BookingFlow({ business }: { business: PublicBusiness }) {
               {item.name}
               <span className="ml-2 text-slate-600">
                 {item.durationMinutes} min · {formatPrice(item.priceCents)}
+                {item.depositCents > 0
+                  ? ` · ${formatPrice(item.depositCents)} deposit`
+                  : ''}
               </span>
             </span>
           </label>
@@ -185,9 +191,22 @@ export function BookingFlow({ business }: { business: PublicBusiness }) {
             autoComplete="tel"
             required
           />
+          {service && service.depositCents > 0 ? (
+            <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-900">
+              A deposit of {formatPrice(service.depositCents)} is paid now on
+              Stripe&rsquo;s secure page; the time is held for you for 30
+              minutes while you pay. The deposit is not refunded if you cancel.
+              In this demo, pay with the test card 4242 4242 4242 4242, any
+              future date and any CVC.
+            </p>
+          ) : null}
           <Alert message={message} />
           <button type="submit" className={buttonClass} disabled={busy}>
-            {busy ? 'Booking…' : 'Book'}
+            {busy
+              ? 'Booking…'
+              : service && service.depositCents > 0
+                ? `Book and pay ${formatPrice(service.depositCents)} deposit`
+                : 'Book'}
           </button>
         </form>
       ) : (

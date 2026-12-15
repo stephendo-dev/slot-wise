@@ -31,7 +31,11 @@ async function Services() {
   ]);
   return (
     <div className="mt-6">
-      <ServicesManager services={services} staff={staff} />
+      <ServicesManager
+        services={services}
+        staff={staff}
+        plan={session.business.plan}
+      />
     </div>
   );
 }

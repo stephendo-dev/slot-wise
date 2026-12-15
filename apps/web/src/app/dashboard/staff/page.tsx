@@ -1,7 +1,8 @@
 import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import { Suspense } from 'react';
-import type { StaffView } from '@slotwise/shared';
+import Link from 'next/link';
+import { FREE_STAFF_LIMIT, type StaffView } from '@slotwise/shared';
 import { StaffManager } from '@/components/staff-manager';
 import { apiGet } from '@/lib/server-api';
 import { getSession } from '@/lib/session';
@@ -25,6 +26,15 @@ async function Staff() {
   const staff = await apiGet<StaffView[]>('/staff');
   return (
     <div className="mt-6">
+      {session.business.plan === 'free' ? (
+        <p className="mb-6 text-sm text-slate-700">
+          The Free plan allows {FREE_STAFF_LIMIT} active staff.{' '}
+          <Link href="/dashboard/plan" className="text-indigo-700 underline">
+            Upgrade to Pro
+          </Link>{' '}
+          for more.
+        </p>
+      ) : null}
       <StaffManager staff={staff} />
     </div>
   );

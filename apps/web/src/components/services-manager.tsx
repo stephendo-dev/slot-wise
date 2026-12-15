@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, type FormEvent } from 'react';
-import type { ServiceView, StaffView } from '@slotwise/shared';
+import type { Plan, ServiceView, StaffView } from '@slotwise/shared';
 import { buttonClass, Field } from './auth-form';
 import { Alert, Card, smallButton, useMutation } from './manager-ui';
 
@@ -51,12 +51,61 @@ function StaffLinks({
   );
 }
 
+const toCents = (value: FormDataEntryValue | null) =>
+  Math.round(Number(value ?? 0) * 100);
+
+const PRO_HINT = 'Deposits are part of the Pro plan (see Plan).';
+
+/** The deposit of an existing service: 0 for none, otherwise $1 up to the price. */
+function DepositForm({ service, plan }: { service: ServiceView; plan: Plan }) {
+  const { run, message, busy } = useMutation();
+  const id = `deposit-${service.id}`;
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    await run('PATCH', `/services/${service.id}`, {
+      name: service.name,
+      durationMinutes: service.durationMinutes,
+      priceCents: service.priceCents,
+      depositCents: toCents(data.get(id)),
+    });
+  }
+
+  return (
+    <form onSubmit={onSubmit} className="mt-3 flex items-end gap-3">
+      <div className="w-48">
+        <Field
+          id={id}
+          label="Deposit (USD, 0 for none)"
+          type="number"
+          min={0}
+          step="0.01"
+          defaultValue={(service.depositCents / 100).toFixed(2)}
+          disabled={plan !== 'pro'}
+          hint={plan === 'pro' ? undefined : PRO_HINT}
+        />
+      </div>
+      <button
+        type="submit"
+        className={smallButton}
+        disabled={busy || plan !== 'pro'}
+      >
+        Save deposit
+      </button>
+      <Alert message={message} />
+    </form>
+  );
+}
+
 export function ServicesManager({
   services,
   staff,
+  plan,
 }: {
   services: ServiceView[];
   staff: StaffView[];
+  plan: Plan;
 }) {
   const { run, message, busy } = useMutation();
   const [formKey, setFormKey] = useState(0);
@@ -68,7 +117,8 @@ export function ServicesManager({
     const ok = await run('POST', '/services', {
       name: data.get('name'),
       durationMinutes: Number(data.get('durationMinutes')),
-      priceCents: Math.round(Number(data.get('price')) * 100),
+      priceCents: toCents(data.get('price')),
+      depositCents: plan === 'pro' ? toCents(data.get('deposit')) : 0,
     });
     if (ok) setFormKey((key) => key + 1);
   }
@@ -101,6 +151,16 @@ export function ServicesManager({
           defaultValue={0}
           required
         />
+        <Field
+          id="deposit"
+          label="Deposit paid when booking (USD, 0 for none)"
+          type="number"
+          min={0}
+          step="0.01"
+          defaultValue={0}
+          disabled={plan !== 'pro'}
+          hint={plan === 'pro' ? undefined : PRO_HINT}
+        />
         <Alert message={message} />
         <button type="submit" className={buttonClass} disabled={busy}>
           Add service
@@ -117,6 +177,9 @@ export function ServicesManager({
                 <span className="ml-2 font-normal text-slate-600">
                   {service.durationMinutes} min ·{' '}
                   {formatPrice(service.priceCents)}
+                  {service.depositCents > 0
+                    ? ` · ${formatPrice(service.depositCents)} deposit`
+                    : ''}
                 </span>
               </p>
               {service.archived ? null : (
@@ -130,7 +193,10 @@ export function ServicesManager({
               )}
             </div>
             {service.archived ? null : (
-              <StaffLinks service={service} staff={active} />
+              <>
+                <StaffLinks service={service} staff={active} />
+                <DepositForm service={service} plan={plan} />
+              </>
             )}
           </Card>
         ))}
