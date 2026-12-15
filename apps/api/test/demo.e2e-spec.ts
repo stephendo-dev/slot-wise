@@ -247,6 +247,73 @@ describe('Demo salon and account (HTTP)', () => {
     });
   });
 
+  describe('payments in the demo', () => {
+    it('is on Pro with a deposit service, cannot change the plan, and the reset clears holds', async () => {
+      const { res, cookie } = await demoLogin();
+      expect(res.body.business.plan).toBe('pro');
+
+      const page = await ctx
+        .http()
+        .get('/public/b/luna-hair-studio')
+        .expect(200);
+      const colour = page.body.services.find(
+        (s: { name: string }) => s.name === 'Colour',
+      );
+      expect(colour.depositCents).toBe(1000);
+
+      const billing = await ctx
+        .http()
+        .get('/billing')
+        .set(as(cookie))
+        .expect(200);
+      expect(billing.body).toMatchObject({ plan: 'pro', isDemo: true });
+      for (const path of ['/billing/checkout', '/billing/portal']) {
+        const refused = await ctx.http().post(path).set(as(cookie)).expect(403);
+        expect(refused.body.message).toBe(
+          'The demo account cannot change the plan.',
+        );
+      }
+
+      // A visitor holds a Colour slot, then the nightly reset runs.
+      const slots = await ctx
+        .http()
+        .get('/public/b/luna-hair-studio/slots')
+        .query({ serviceId: colour.id })
+        .expect(200);
+      await ctx
+        .http()
+        .post('/public/b/luna-hair-studio/bookings')
+        .send({
+          serviceId: colour.id,
+          start: slots.body.slots[0],
+          name: 'Visitor',
+          email: 'visitor@example.com',
+          phone: '+84 90 000 0000',
+        })
+        .expect(201);
+      await ctx
+        .http()
+        .post('/demo/reset')
+        .set('x-reset-secret', SECRET)
+        .expect(200);
+
+      const [business] = await ctx.database.db
+        .select()
+        .from(businesses)
+        .where(eq(businesses.slug, 'luna-hair-studio'));
+      expect(business!.plan).toBe('pro');
+      const rows = await ctx.database.db
+        .select()
+        .from(bookings)
+        .where(eq(bookings.businessId, business!.id));
+      expect(rows.some((r) => r.status === 'pending_payment')).toBe(false);
+      // Seeded bookings of the deposit service are paid.
+      const deposits = rows.filter((r) => r.depositCents > 0);
+      expect(deposits.length).toBeGreaterThan(0);
+      expect(deposits.every((r) => r.paidAt !== null)).toBe(true);
+    });
+  });
+
   describe('squatting and leftovers', () => {
     it('does not let anyone register the demo owner address', async () => {
       const owner = await ctx.signUp();

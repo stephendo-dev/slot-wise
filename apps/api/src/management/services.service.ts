@@ -1,8 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import type { ServiceInput, ServiceView } from '@slotwise/shared';
 import { DatabaseService } from '../db/database.service.js';
 import { serviceStaff, services, staff } from '../db/schema.js';
+import { DEPOSIT_NEEDS_PRO, takesDeposits } from '../billing/plan.js';
+import { planOf } from '../billing/plan-of.js';
 
 @Injectable()
 export class ServicesService {
@@ -35,6 +41,7 @@ export class ServicesService {
   }
 
   async create(businessId: string, input: ServiceInput): Promise<ServiceView> {
+    await this.checkDeposit(businessId, input);
     const [row] = await this.database.db
       .insert(services)
       .values({ businessId, ...input })
@@ -47,6 +54,7 @@ export class ServicesService {
     id: string,
     input: ServiceInput,
   ): Promise<void> {
+    await this.checkDeposit(businessId, input);
     const updated = await this.database.db
       .update(services)
       .set(input)
@@ -101,6 +109,14 @@ export class ServicesService {
     });
   }
 
+  /** A deposit needs Pro. On Free, saving a service with 0 always works. */
+  private async checkDeposit(businessId: string, input: ServiceInput) {
+    if (input.depositCents === 0) return;
+    if (!takesDeposits(await planOf(this.database, businessId))) {
+      throw new ForbiddenException(DEPOSIT_NEEDS_PRO);
+    }
+  }
+
   private toView(
     row: typeof services.$inferSelect,
     links: (typeof serviceStaff.$inferSelect)[],
@@ -110,6 +126,7 @@ export class ServicesService {
       name: row.name,
       durationMinutes: row.durationMinutes,
       priceCents: row.priceCents,
+      depositCents: row.depositCents,
       archived: row.archivedAt !== null,
       staffIds: links.map((l) => l.staffId),
     };

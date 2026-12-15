@@ -43,6 +43,13 @@
       "when": 1793888015901,
       "tag": "0005_flawless_morph",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797347205065,
+      "tag": "0006_parallel_nemesis",
+      "breakpoints": true
     }
   ]
 }

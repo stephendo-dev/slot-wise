@@ -33,7 +33,13 @@ export const DEMO_STAFF = [
 
 export const DEMO_SERVICES = [
   { name: 'Haircut', durationMinutes: 45, priceCents: 3500 },
-  { name: 'Colour', durationMinutes: 120, priceCents: 9500 },
+  // The deposit service: a visitor pays $10 with Stripe's test card.
+  {
+    name: 'Colour',
+    durationMinutes: 120,
+    priceCents: 9500,
+    depositCents: 1000,
+  },
   { name: 'Blow-dry', durationMinutes: 30, priceCents: 2500 },
   { name: 'Scalp treatment', durationMinutes: 60, priceCents: 4500 },
   { name: 'Styling', durationMinutes: 45, priceCents: 4000 },

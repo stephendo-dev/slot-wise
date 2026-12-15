@@ -67,6 +67,7 @@ export interface SessionBusiness {
   slug: string;
   name: string;
   timeZone: string;
+  plan: 'free' | 'pro';
 }
 
 export interface SessionInfo {

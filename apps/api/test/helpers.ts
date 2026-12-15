@@ -5,16 +5,24 @@ import request from 'supertest';
 import type { App } from 'supertest/types.js';
 import argon2 from 'argon2';
 import { AppModule } from '../src/app.module.js';
+import { PaymentsGateway } from '../src/payments/payments.gateway.js';
+import { FakePayments } from './fake-payments.js';
 import { DatabaseService } from '../src/db/database.service.js';
-import { users } from '../src/db/schema.js';
+import { eq } from 'drizzle-orm';
+import { businesses, users } from '../src/db/schema.js';
 
 export const PASSWORD = 'correct horse battery';
 
-export async function createApp() {
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule],
-  }).compile();
-  const app: INestApplication<App> = moduleRef.createNestApplication();
+export async function createApp(options: { payments?: PaymentsGateway } = {}) {
+  const builder = Test.createTestingModule({ imports: [AppModule] });
+  // Never Stripe itself: a fake unless a test passes its own.
+  builder
+    .overrideProvider(PaymentsGateway)
+    .useValue(options.payments ?? new FakePayments());
+  const moduleRef = await builder.compile();
+  const app: INestApplication<App> = moduleRef.createNestApplication({
+    rawBody: true,
+  });
   await app.init();
   const database = app.get(DatabaseService);
   const http = () => request(app.getHttpServer());
@@ -61,5 +69,24 @@ export async function createApp() {
   }
 
   const hash = (password: string) => argon2.hash(password);
-  return { app, http, database, cookieOf, signUp, addStaff, hash, users };
+
+  /** Puts a business on a plan directly, as the Stripe webhook would. */
+  async function setPlan(businessId: string, plan: 'free' | 'pro') {
+    await database.db
+      .update(businesses)
+      .set({ plan })
+      .where(eq(businesses.id, businessId));
+  }
+
+  return {
+    app,
+    http,
+    database,
+    cookieOf,
+    signUp,
+    addStaff,
+    hash,
+    users,
+    setPlan,
+  };
 }

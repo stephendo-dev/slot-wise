@@ -1,6 +1,8 @@
 import {
+  BadGatewayException,
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { and, eq, gt, inArray, isNull, lt } from 'drizzle-orm';
@@ -26,24 +28,21 @@ import {
   localDay,
   type Busy,
 } from '../slots/slots.js';
+import { depositDue } from '../billing/plan.js';
+import { PaymentsGateway, webUrl } from '../payments/payments.gateway.js';
+import {
+  DepositsService,
+  EXCLUSION_VIOLATION,
+  HOLD_MS,
+  paymentState,
+  pgCode,
+} from './deposits.service.js';
 
 const HORIZON_DAYS = 31;
-const EXCLUSION_VIOLATION = '23P01';
 const TAKEN = 'This time was just taken. Please pick another time.';
 
 const hashToken = (token: string) =>
   createHash('sha256').update(token).digest('hex');
-
-function pgCode(error: unknown): string | undefined {
-  for (const candidate of [
-    error,
-    (error as { cause?: unknown } | null)?.cause,
-  ]) {
-    const code = (candidate as { code?: string } | null)?.code;
-    if (code) return code;
-  }
-  return undefined;
-}
 
 interface Context {
   business: typeof businesses.$inferSelect;
@@ -53,7 +52,13 @@ interface Context {
 
 @Injectable()
 export class BookingService {
-  constructor(private readonly database: DatabaseService) {}
+  private readonly logger = new Logger(BookingService.name);
+
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly deposits: DepositsService,
+    private readonly payments: PaymentsGateway,
+  ) {}
 
   async business(slug: string): Promise<PublicBusiness> {
     const { db } = this.database;
@@ -84,6 +89,7 @@ export class BookingService {
         name: row.service.name,
         durationMinutes: row.service.durationMinutes,
         priceCents: row.service.priceCents,
+        depositCents: depositDue(business.plan, row.service.depositCents),
         staff: [],
       };
       entry.staff.push({ id: row.staffId, name: row.staffName });
@@ -135,6 +141,12 @@ export class BookingService {
     const day = localDay(start, context.business.timeZone);
     const token = randomBytes(32).toString('base64url');
     const end = start + context.service.durationMinutes * 60_000;
+    const deposit = depositDue(
+      context.business.plan,
+      context.service.depositCents,
+    );
+    if (deposit > 0) this.payments.requireConfigured();
+    const holdExpiresAt = deposit > 0 ? new Date(Date.now() + HOLD_MS) : null;
 
     // "Anyone": try the least busy free staff member first; if the database
     // refuses (someone else just took them), try the next.
@@ -148,39 +160,135 @@ export class BookingService {
           ).length,
         })),
       )!;
+      let bookingId: string;
       try {
-        await this.database.db.insert(bookings).values({
-          businessId: context.business.id,
-          staffId,
-          serviceId: context.service.id,
-          startAt: new Date(start),
-          endAt: new Date(end),
-          customerName: input.name,
-          customerEmail: input.email,
-          customerPhone: input.phone,
-          manageTokenHash: hashToken(token),
-        });
+        [{ id: bookingId }] = await this.database.db
+          .insert(bookings)
+          .values({
+            businessId: context.business.id,
+            staffId,
+            serviceId: context.service.id,
+            startAt: new Date(start),
+            endAt: new Date(end),
+            customerName: input.name,
+            customerEmail: input.email,
+            customerPhone: input.phone,
+            manageTokenHash: hashToken(token),
+            ...(deposit > 0
+              ? {
+                  status: 'pending_payment',
+                  depositCents: deposit,
+                  holdExpiresAt,
+                }
+              : {}),
+          })
+          .returning({ id: bookings.id });
       } catch (error) {
         if (pgCode(error) !== EXCLUSION_VIOLATION) throw error;
         remaining.splice(remaining.indexOf(staffId), 1);
         continue;
       }
       const chosen = candidates.find((c) => c.id === staffId)!;
+      const checkout =
+        deposit > 0
+          ? await this.openCheckout(context, bookingId, {
+              token,
+              deposit,
+              holdExpiresAt: holdExpiresAt!,
+              email: input.email,
+              start,
+              staffName: chosen.name,
+            })
+          : null;
+      const created = {
+        status: deposit > 0 ? 'pending_payment' : 'confirmed',
+        depositCents: deposit,
+        paidAt: null,
+        checkoutUrl: checkout?.url ?? null,
+        holdExpiresAt,
+      } as const;
       return {
         manageToken: token,
-        booking: this.summary(context, chosen.name, start, end, 'confirmed'),
+        checkoutUrl: created.checkoutUrl,
+        booking: this.summary(context, chosen.name, start, end, created),
       };
     }
     throw new ConflictException(TAKEN);
   }
 
+  /** Opens the Stripe checkout for a held booking; a failure frees the slot. */
+  private async openCheckout(
+    context: Context,
+    bookingId: string,
+    hold: {
+      token: string;
+      deposit: number;
+      holdExpiresAt: Date;
+      email: string;
+      start: number;
+      staffName: string;
+    },
+  ) {
+    const when = new Intl.DateTimeFormat('en-US', {
+      dateStyle: 'medium',
+      timeStyle: 'short',
+      timeZone: context.business.timeZone,
+    }).format(hold.start);
+    try {
+      const session = await this.payments.createDepositCheckout({
+        bookingId,
+        amountCents: hold.deposit,
+        name: `Deposit: ${context.service.name} at ${context.business.name}`,
+        description: `${when} with ${hold.staffName}. Not refunded on cancel.`,
+        customerEmail: hold.email,
+        expiresAt: hold.holdExpiresAt,
+        successUrl: `${webUrl()}/booking/${hold.token}?paid=1`,
+        cancelUrl: `${webUrl()}/booking/${hold.token}`,
+      });
+      await this.database.db
+        .update(bookings)
+        .set({ checkoutSessionId: session.id, checkoutUrl: session.url })
+        .where(eq(bookings.id, bookingId));
+      return session;
+    } catch (error) {
+      this.logger.error(
+        `Stripe checkout failed for booking ${bookingId}`,
+        error,
+      );
+      await this.database.db
+        .update(bookings)
+        .set({ status: 'expired' })
+        .where(eq(bookings.id, bookingId));
+      throw new BadGatewayException(
+        'The payment page could not be opened. Please try again.',
+      );
+    }
+  }
+
   async view(token: string): Promise<BookingSummary> {
-    return this.summaryOf(await this.byToken(token));
+    await this.deposits.expireHolds();
+    const found = await this.byToken(token);
+    if (found.booking.checkoutSessionId && !found.booking.paidAt) {
+      // Back from Stripe, perhaps before the webhook arrived.
+      try {
+        await this.deposits.refresh(found.booking);
+      } catch (error) {
+        this.logger.warn(`Could not check the payment with Stripe: ${String(error)}`);
+      }
+      return this.summaryOf(await this.byToken(token));
+    }
+    return this.summaryOf(found);
   }
 
   async cancel(token: string): Promise<BookingSummary> {
+    await this.deposits.expireHolds();
     const found = await this.byToken(token);
-    if (found.booking.status === 'cancelled') return this.summaryOf(found);
+    if (
+      found.booking.status === 'cancelled' ||
+      found.booking.status === 'expired'
+    ) {
+      return this.summaryOf(found);
+    }
     if (found.booking.startAt.getTime() <= Date.now()) {
       throw new ConflictException(
         'This booking has already started and can no longer be cancelled',
@@ -190,10 +298,18 @@ export class BookingService {
       .update(bookings)
       .set({ status: 'cancelled' })
       .where(eq(bookings.id, found.booking.id));
-    return this.summaryOf({
-      ...found,
-      booking: { ...found.booking, status: 'cancelled' },
-    });
+    if (
+      found.booking.status === 'pending_payment' &&
+      found.booking.checkoutSessionId
+    ) {
+      // Close the payment page so the cancelled hold cannot be paid.
+      await this.payments
+        .expireCheckout(found.booking.checkoutSessionId)
+        .catch((error: unknown) =>
+          this.logger.warn(`Could not close the Stripe checkout: ${String(error)}`),
+        );
+    }
+    return this.summaryOf(await this.byToken(token));
   }
 
   private async context(slug: string, serviceId: string): Promise<Context> {
@@ -238,6 +354,7 @@ export class BookingService {
     if (staffIds.length === 0) return { slotsByStaff, busyByStaff };
 
     const { db } = this.database;
+    await this.deposits.expireHolds();
     const now = Date.now();
     const horizon = new Date(now + HORIZON_DAYS * 24 * 60 * 60_000);
     const [hours, booked] = await Promise.all([
@@ -255,7 +372,7 @@ export class BookingService {
         .where(
           and(
             inArray(bookings.staffId, staffIds),
-            eq(bookings.status, 'confirmed'),
+            inArray(bookings.status, ['confirmed', 'pending_payment']),
             gt(bookings.endAt, new Date(now)),
             lt(bookings.startAt, horizon),
           ),
@@ -308,7 +425,26 @@ export class BookingService {
       staff: found.staffName,
       start: found.booking.startAt.toISOString(),
       end: found.booking.endAt.toISOString(),
-      status: found.booking.status,
+      ...this.paymentPart(found.booking),
+    };
+  }
+
+  private paymentPart(
+    booking: Pick<
+      typeof bookings.$inferSelect,
+      'status' | 'depositCents' | 'paidAt' | 'checkoutUrl' | 'holdExpiresAt'
+    >,
+  ) {
+    const awaiting = booking.status === 'pending_payment';
+    return {
+      status: booking.status,
+      depositCents: booking.depositCents,
+      payment: paymentState(booking),
+      checkoutUrl: awaiting ? booking.checkoutUrl : null,
+      holdExpiresAt:
+        awaiting && booking.holdExpiresAt
+          ? booking.holdExpiresAt.toISOString()
+          : null,
     };
   }
 
@@ -317,7 +453,7 @@ export class BookingService {
     staffName: string,
     start: number,
     end: number,
-    status: BookingSummary['status'],
+    booking: Parameters<BookingService['paymentPart']>[0],
   ): BookingSummary {
     return {
       business: context.business.name,
@@ -326,7 +462,7 @@ export class BookingService {
       staff: staffName,
       start: new Date(start).toISOString(),
       end: new Date(end).toISOString(),
-      status,
+      ...this.paymentPart(booking),
     };
   }
 }

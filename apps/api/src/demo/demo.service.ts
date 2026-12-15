@@ -55,6 +55,17 @@ export class DemoService {
       await tx.delete(bookings).where(eq(bookings.businessId, businessId));
       await tx.delete(staff).where(eq(staff.businessId, businessId)); // hours and links go with it
       await tx.delete(services).where(eq(services.businessId, businessId));
+      // The demo salon is on Pro, with no Stripe subscription behind it.
+      await tx
+        .update(businesses)
+        .set({
+          plan: 'pro',
+          stripeCustomerId: null,
+          stripeSubscriptionId: null,
+          subscriptionStatus: null,
+          billingUpdatedAt: null,
+        })
+        .where(eq(businesses.id, businessId));
 
       const serviceRows = await tx
         .insert(services)
@@ -92,6 +103,14 @@ export class DemoService {
             customerName: booking.customerName,
             customerEmail: booking.customerEmail,
             customerPhone: booking.customerPhone,
+            // Seeded bookings of the deposit service are already paid.
+            ...(DEMO_SERVICES[booking.serviceIndex]!.depositCents
+              ? {
+                  depositCents:
+                    DEMO_SERVICES[booking.serviceIndex]!.depositCents,
+                  paidAt: new Date(now),
+                }
+              : {}),
             // Nobody holds a private link to a demo booking.
             manageTokenHash: createHash('sha256')
               .update(randomBytes(32))
@@ -120,6 +139,7 @@ export class DemoService {
           slug: DEMO_SLUG,
           name: DEMO_BUSINESS,
           timeZone: DEMO_TIME_ZONE,
+          plan: 'pro',
         })
         .onConflictDoUpdate({
           target: businesses.slug,

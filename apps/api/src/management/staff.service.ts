@@ -1,9 +1,10 @@
 import {
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, count, eq, inArray, isNull } from 'drizzle-orm';
 import {
   hhmmToMinutes,
   minutesToHhmm,
@@ -14,7 +15,8 @@ import {
 } from '@slotwise/shared';
 import { uniqueViolation } from '../auth/auth.service.js';
 import { DatabaseService } from '../db/database.service.js';
-import { staff, users, workingHours } from '../db/schema.js';
+import { businesses, staff, users, workingHours } from '../db/schema.js';
+import { STAFF_LIMIT_MESSAGE, staffLimit } from '../billing/plan.js';
 import { hashPassword } from '../common/password.js';
 
 @Injectable()
@@ -58,6 +60,23 @@ export class StaffService {
       : undefined;
     try {
       return await this.database.db.transaction(async (tx) => {
+        // Lock the business row, so two adds at once cannot pass the cap.
+        const [business] = await tx
+          .select({ plan: businesses.plan })
+          .from(businesses)
+          .where(eq(businesses.id, businessId))
+          .for('update');
+        const limit = staffLimit(business?.plan ?? 'free');
+        if (limit !== null) {
+          const [{ active }] = (await tx
+            .select({ active: count() })
+            .from(staff)
+            .where(
+              and(eq(staff.businessId, businessId), isNull(staff.archivedAt)),
+            )) as [{ active: number }];
+          if (active >= limit)
+            throw new ForbiddenException(STAFF_LIMIT_MESSAGE);
+        }
         let userId: string | undefined;
         if (input.email && passwordHash) {
           const [user] = await tx

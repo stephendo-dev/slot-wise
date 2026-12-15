@@ -1,17 +1,26 @@
 import {
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { and, eq, gte, lt } from 'drizzle-orm';
+import { and, eq, gte, isNotNull, lt, ne, or } from 'drizzle-orm';
 import type { DayBookings, SessionInfo } from '@slotwise/shared';
 import { DatabaseService } from '../db/database.service.js';
 import { bookings, services, staff } from '../db/schema.js';
 import { dayRange } from '../slots/slots.js';
+import { PaymentsGateway } from '../payments/payments.gateway.js';
+import { DepositsService, paymentState } from './deposits.service.js';
 
 @Injectable()
 export class BookingsAdminService {
-  constructor(private readonly database: DatabaseService) {}
+  private readonly logger = new Logger(BookingsAdminService.name);
+
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly deposits: DepositsService,
+    private readonly payments: PaymentsGateway,
+  ) {}
 
   /**
    * The bookings of one local day, grouped by staff member. An owner sees every
@@ -21,6 +30,7 @@ export class BookingsAdminService {
     const { business, user } = session;
     const { start, end } = dayRange(date, business.timeZone);
     const { db } = this.database;
+    await this.deposits.expireHolds();
 
     const people = await db
       .select({
@@ -46,6 +56,9 @@ export class BookingsAdminService {
           eq(bookings.businessId, business.id),
           gte(bookings.startAt, new Date(start)),
           lt(bookings.startAt, new Date(end)),
+          // An unpaid hold that ran out is not a booking; one paid too late
+          // stays, so the owner sees the payment to refund.
+          or(ne(bookings.status, 'expired'), isNotNull(bookings.paidAt)),
         ),
       )
       .orderBy(bookings.startAt);
@@ -65,6 +78,8 @@ export class BookingsAdminService {
               start: row.booking.startAt.toISOString(),
               end: row.booking.endAt.toISOString(),
               status: row.booking.status,
+              depositCents: row.booking.depositCents,
+              payment: paymentState(row.booking),
               customerName: row.booking.customerName,
               customerEmail: row.booking.customerEmail,
               customerPhone: row.booking.customerPhone,
@@ -88,7 +103,19 @@ export class BookingsAdminService {
       .where(
         and(eq(bookings.id, id), eq(bookings.businessId, session.business.id)),
       )
-      .returning({ id: bookings.id });
+      .returning({
+        sessionId: bookings.checkoutSessionId,
+        paidAt: bookings.paidAt,
+      });
     if (updated.length === 0) throw new NotFoundException();
+    const [{ sessionId, paidAt }] = updated as [(typeof updated)[number]];
+    if (sessionId && !paidAt && this.payments.configured) {
+      // Close the payment page of a hold, so it cannot be paid any more.
+      await this.payments
+        .expireCheckout(sessionId)
+        .catch((error: unknown) =>
+          this.logger.warn(`Could not close the Stripe checkout: ${String(error)}`),
+        );
+    }
   }
 }

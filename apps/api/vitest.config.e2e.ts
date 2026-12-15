@@ -11,7 +11,12 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
-    env: { DATABASE_URL: TEST_DATABASE_URL },
+    env: {
+      DATABASE_URL: TEST_DATABASE_URL,
+      // A made-up signing secret: the tests sign their own Stripe webhooks with it.
+      STRIPE_WEBHOOK_SECRET: 'whsec_slotwise_test',
+      WEB_URL: 'https://web.test',
+    },
     // Real Postgres and argon2: a slow CI runner went past vitest's 5 s default.
     testTimeout: 20_000,
   },

@@ -5,7 +5,10 @@ import { AppModule } from './app.module.js';
 import { clientAddress } from './common/client-address.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  // rawBody: the Stripe webhook is verified on the bytes Stripe signed.
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    rawBody: true,
+  });
   // The last fallback for the client address (src/common/client-address.ts):
   // how many proxies to trust for req.ip. Local runs and tests use the default.
   app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));

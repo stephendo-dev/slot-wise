@@ -26,6 +26,8 @@ describe('Public booking (HTTP)', () => {
   /** A business with `staffCount` staff who all work 09:00-17:00 every day and perform one 60-minute service. */
   async function setup(staffCount = 2) {
     const owner = await ctx.signUp();
+    // Pro: these tests add more staff than the Free plan allows.
+    await ctx.setPlan(owner.businessId, 'pro');
     const staff: { id: string; name: string }[] = [];
     for (let i = 0; i < staffCount; i++) {
       const res = await ctx
@@ -118,6 +120,7 @@ describe('Public booking (HTTP)', () => {
           name: 'Haircut',
           durationMinutes: 60,
           priceCents: 3500,
+          depositCents: 0,
           staff: [{ id: staff[0]!.id, name: 'Staff A' }],
         },
       ]);

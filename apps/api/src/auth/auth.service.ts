@@ -206,6 +206,7 @@ export class AuthService {
         slug: business.slug,
         name: business.name,
         timeZone: business.timeZone,
+        plan: business.plan,
       },
     };
   }

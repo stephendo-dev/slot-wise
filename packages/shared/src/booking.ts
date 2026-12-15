@@ -24,6 +24,8 @@ export interface PublicService {
   name: string;
   durationMinutes: number;
   priceCents: number;
+  /** Paid on Stripe when booking; 0 when none. */
+  depositCents: number;
   staff: { id: string; name: string }[];
 }
 
@@ -42,13 +44,35 @@ export interface BookingSummary {
   staff: string;
   start: string;
   end: string;
-  status: 'confirmed' | 'cancelled';
+  status: BookingStatus;
+  depositCents: number;
+  payment: PaymentState;
+  /** While awaiting payment: Stripe's checkout page, to pay or go back to it. */
+  checkoutUrl: string | null;
+  /** While awaiting payment: when the hold on the slot ends. */
+  holdExpiresAt: string | null;
 }
+
+/**
+ * confirmed and cancelled as in phase 1; pending_payment holds the slot while
+ * the customer pays the deposit; expired is a hold that was not paid in time.
+ */
+export type BookingStatus =
+  'confirmed' | 'cancelled' | 'pending_payment' | 'expired';
+
+/**
+ * none: no deposit asked for. awaiting: held, not paid yet. paid: the deposit
+ * was paid. unpaid: the hold ended (expired or cancelled) without payment.
+ * lost: paid after the hold had ended and the slot was taken; the owner refunds.
+ */
+export type PaymentState = 'none' | 'awaiting' | 'paid' | 'unpaid' | 'lost';
 
 export interface BookingCreated {
   booking: BookingSummary;
   /** Shown once. Only its hash is stored. */
   manageToken: string;
+  /** Set when a deposit is due: the customer is sent here to pay. */
+  checkoutUrl: string | null;
 }
 
 export interface DayBooking {
@@ -56,7 +80,9 @@ export interface DayBooking {
   service: string;
   start: string;
   end: string;
-  status: 'confirmed' | 'cancelled';
+  status: BookingStatus;
+  depositCents: number;
+  payment: PaymentState;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
