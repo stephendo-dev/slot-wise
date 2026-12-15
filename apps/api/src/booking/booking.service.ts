@@ -273,7 +273,9 @@ export class BookingService {
       try {
         await this.deposits.refresh(found.booking);
       } catch (error) {
-        this.logger.warn(`Could not check the payment with Stripe: ${String(error)}`);
+        this.logger.warn(
+          `Could not check the payment with Stripe: ${String(error)}`,
+        );
       }
       return this.summaryOf(await this.byToken(token));
     }
@@ -306,7 +308,9 @@ export class BookingService {
       await this.payments
         .expireCheckout(found.booking.checkoutSessionId)
         .catch((error: unknown) =>
-          this.logger.warn(`Could not close the Stripe checkout: ${String(error)}`),
+          this.logger.warn(
+            `Could not close the Stripe checkout: ${String(error)}`,
+          ),
         );
     }
     return this.summaryOf(await this.byToken(token));

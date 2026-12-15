@@ -114,7 +114,9 @@ export class BookingsAdminService {
       await this.payments
         .expireCheckout(sessionId)
         .catch((error: unknown) =>
-          this.logger.warn(`Could not close the Stripe checkout: ${String(error)}`),
+          this.logger.warn(
+            `Could not close the Stripe checkout: ${String(error)}`,
+          ),
         );
     }
   }
