@@ -2,6 +2,8 @@
 
 Online booking for small service businesses: a booking page for customers, a calendar for every staff member, and one dashboard for the owner.
 
+**Live demo: [slot-wise-xi.vercel.app](https://slot-wise-xi.vercel.app)**, then **Try as business owner**.
+
 A portfolio project by [Stephen Do](https://www.upwork.com/freelancers/~013960591e075236da).
 
 A salon, tutor, clinic or consultant signs up, adds staff, services and working hours, and gets a public booking page. Customers pick a service, a staff member or "anyone", and a free time slot, and book without an account; a private link lets them cancel. The owner sees the day's bookings per staff member, and each staff member sees their own. Every business's data is invisible to every other one, and the database itself refuses a double booking. **Try as business owner** on the landing page opens a seeded demo salon in one click; the demo is restored to its seed every night.
@@ -54,7 +56,7 @@ Configuration, names only (values live in GitHub, Render and Vercel, never in th
 
 The image runs anywhere Docker does: `docker build -f apps/api/Dockerfile .` from the repository root.
 
-Landing page, Lighthouse on mobile: Performance 99, Accessibility 100, Best Practices 100, SEO 100.
+Live landing page, Lighthouse on mobile (2026-12-15, three runs): Performance 100, Accessibility 100, Best Practices 100, SEO 100. CI also checks the production build with a 95 budget on every push.
 
 ## Run locally
 
@@ -84,7 +86,7 @@ pnpm db:down
 
 `GET /health` on the API returns the version and `database: up`, or `503` and `database: down`.
 
-Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout` and `GET /auth/me`. A session is a random token in an httpOnly, Secure, SameSite=Lax cookie; the database keeps only its SHA-256. Passwords are hashed with argon2id. Failed logins are limited to 5 per client address and email in 15 minutes, and the demo login to 20 per address in 15 minutes. Behind Vercel and Cloudflare the API keys these limits on the address that the web app's proxy forwards with a shared secret (`apps/web/src/proxy.ts`), or else on Cloudflare's `cf-connecting-ip`, so a client cannot pick its own address.
+Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout` and `GET /auth/me`. A session is a random token in an httpOnly, Secure, SameSite=Lax cookie; the database keeps only its SHA-256. Passwords are hashed with argon2id at OWASP's minimum (19 MiB, 2 passes, 1 lane), so a login stays under a second on the free 0.1 CPU instance; an older hash is replaced on the next login. Failed logins are limited to 5 per client address and email in 15 minutes, and the demo login to 20 per address in 15 minutes. Behind Vercel and Cloudflare the API keys these limits on the address that the web app's proxy forwards with a shared secret (`apps/web/src/proxy.ts`), or else on Cloudflare's `cf-connecting-ip`, so a client cannot pick its own address.
 
 Checks, as CI runs them:
 
