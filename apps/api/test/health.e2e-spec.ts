@@ -24,7 +24,7 @@ describe('GET /health', () => {
     await request(app.getHttpServer())
       .get('/health')
       .expect(200)
-      .expect({ version: '0.0.1', database: 'up' });
+      .expect({ version: '0.0.1', commit: 'dev', database: 'up' });
   });
 
   it('answers 503 with database: down when the database is unreachable', async () => {
@@ -42,6 +42,6 @@ describe('GET /health', () => {
     await request(app.getHttpServer())
       .get('/health')
       .expect(503)
-      .expect({ version: '0.0.1', database: 'down' });
+      .expect({ version: '0.0.1', commit: 'dev', database: 'down' });
   });
 });

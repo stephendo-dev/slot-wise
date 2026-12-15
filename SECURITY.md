@@ -21,4 +21,4 @@ Both are build-time only (Lighthouse CI in the `@lhci/cli` dev dependency). They
 | `extract-zip`                  | unvalidated symlink path traversal (high)  | no patched release exists; Lighthouse uses it to unpack its own Chrome download     |
 | `zod` (inside `chromium-bidi`) | memory use on oversized collections (high) | the fix is Zod 4 and Lighthouse's dependency uses Zod 3; an override would break it |
 
-Other advisories (`tmp`, `basic-ftp`, `uuid`, `minimatch`) are fixed through `overrides` in `pnpm-workspace.yaml`.
+Other advisories (`tmp`, `basic-ftp`, `uuid`, `minimatch`, and `cross-spawn` under `argon2`) are fixed through `overrides` in `pnpm-workspace.yaml`.

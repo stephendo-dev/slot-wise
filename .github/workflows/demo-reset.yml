@@ -1,0 +1,27 @@
+name: Demo reset
+
+# Restores the demo salon to its seed, with dates moved to today.
+# Secret: DEMO_RESET_SECRET. Variable: API_URL (the Render service URL).
+on:
+  schedule:
+    - cron: '0 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  reset:
+    name: reset
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: POST /demo/reset
+        # The free instance sleeps when idle: the retries cover the wake-up.
+        # --fail makes any non-2xx answer fail the run.
+        run: |
+          curl -fsS --retry 5 --retry-delay 20 --retry-all-errors --max-time 120 \
+            -X POST "$API_URL/demo/reset" -H "x-reset-secret: $DEMO_RESET_SECRET"
+        env:
+          API_URL: ${{ vars.API_URL }}
+          DEMO_RESET_SECRET: ${{ secrets.DEMO_RESET_SECRET }}

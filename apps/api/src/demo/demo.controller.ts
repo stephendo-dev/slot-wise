@@ -2,6 +2,9 @@ import {
   Controller,
   Headers,
   HttpCode,
+  HttpException,
+  HttpStatus,
+  Ip,
   NotFoundException,
   Post,
   Res,
@@ -10,6 +13,7 @@ import {
 import { HttpAdapterHost } from '@nestjs/core';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type { SessionInfo } from '@slotwise/shared';
+import { DemoLoginLimiter } from '../auth/login-rate-limiter.js';
 import { setSessionCookie } from '../auth/session-cookie.js';
 import { DemoService } from './demo.service.js';
 
@@ -20,12 +24,24 @@ export class DemoController {
   constructor(
     private readonly demo: DemoService,
     private readonly adapterHost: HttpAdapterHost,
+    private readonly limiter: DemoLoginLimiter,
   ) {}
 
   /** "Try as business owner": a session as the demo owner, with no form. */
   @Post('login')
   @HttpCode(200)
-  async login(@Res({ passthrough: true }) res: unknown): Promise<SessionInfo> {
+  async login(
+    @Ip() address: string,
+    @Res({ passthrough: true }) res: unknown,
+  ): Promise<SessionInfo> {
+    // Every click makes a session row, so one address gets a fair number of them.
+    if (this.limiter.isBlocked(address)) {
+      throw new HttpException(
+        'Too many demo logins. Try again in a few minutes.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    this.limiter.record(address);
     const { token, info } = await this.demo.login();
     setSessionCookie(this.adapterHost.httpAdapter, res, token);
     return info;

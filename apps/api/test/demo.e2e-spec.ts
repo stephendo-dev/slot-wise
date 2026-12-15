@@ -426,4 +426,18 @@ describe('Demo salon and account (HTTP)', () => {
       await ctx.http().delete('/account/business').send({}).expect(401);
     });
   });
+
+  // Last in the file: it uses up this address's demo logins for the app instance.
+  describe('rate limit', () => {
+    it('answers 429 after 20 demo logins from one address', async () => {
+      let res;
+      for (let i = 0; i <= 20; i++) {
+        res = await ctx.http().post('/demo/login');
+        if (res.status === 429) break;
+        expect(res.status).toBe(200);
+      }
+      expect(res?.status).toBe(429);
+      expect(res?.body.message).toMatch(/too many demo logins/i);
+    });
+  });
 });

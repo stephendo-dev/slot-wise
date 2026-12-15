@@ -1,7 +1,7 @@
 {
   "name": "slot-wise",
   "private": true,
-  "description": "SlotWise: online booking for small service businesses. Next.js, NestJS, PostgreSQL, Google Cloud Run.",
+  "description": "SlotWise: online booking for small service businesses. Next.js on Vercel, NestJS on Render, PostgreSQL on Neon.",
   "type": "module",
   "packageManager": "pnpm@12.11.2",
   "engines": {
@@ -21,7 +21,8 @@
     "db:down": "docker compose down",
     "db:migrate": "pnpm --filter api db:migrate",
     "db:migrate:test": "pnpm --filter api db:migrate:test",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "screenshots": "node e2e/screenshots.ts"
   },
   "devDependencies": {
     "@lhci/cli": "^0.15.1",
