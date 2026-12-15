@@ -12,5 +12,7 @@ export default defineConfig({
     root: './',
     include: ['**/*.e2e-spec.ts'],
     env: { DATABASE_URL: TEST_DATABASE_URL },
+    // Real Postgres and argon2: a slow CI runner went past vitest's 5 s default.
+    testTimeout: 20_000,
   },
 });
