@@ -3,7 +3,6 @@ import {
   Controller,
   Get,
   HttpCode,
-  Ip,
   Post,
   Req,
   Res,
@@ -26,6 +25,7 @@ import {
 } from './session-cookie.js';
 import { SessionGuard } from './session.guard.js';
 import { ZodPipe } from './zod.pipe.js';
+import { ClientAddress } from '../common/client-address.js';
 
 @Controller('auth')
 export class AuthController {
@@ -48,7 +48,7 @@ export class AuthController {
   @HttpCode(200)
   async login(
     @Body(new ZodPipe(loginSchema)) input: LoginInput,
-    @Ip() address: string,
+    @ClientAddress() address: string,
     @Res({ passthrough: true }) res: unknown,
   ): Promise<SessionInfo> {
     const { token, info } = await this.auth.login(input, address);

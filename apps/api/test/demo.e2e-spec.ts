@@ -439,5 +439,32 @@ describe('Demo salon and account (HTTP)', () => {
       expect(res?.status).toBe(429);
       expect(res?.body.message).toMatch(/too many demo logins/i);
     });
+
+    it("keys on the web proxy's forwarded address only with the shared secret", async () => {
+      process.env.PROXY_SECRET = 'test-proxy-secret';
+      try {
+        // A client that forges the header without the secret stays blocked.
+        await ctx
+          .http()
+          .post('/demo/login')
+          .set('x-slotwise-client-ip', '198.51.100.50')
+          .expect(429);
+        await ctx
+          .http()
+          .post('/demo/login')
+          .set('x-slotwise-client-ip', '198.51.100.50')
+          .set('x-slotwise-proxy-secret', 'a guess')
+          .expect(429);
+        // The web proxy, which knows the secret, passes another visitor through.
+        await ctx
+          .http()
+          .post('/demo/login')
+          .set('x-slotwise-client-ip', '198.51.100.50')
+          .set('x-slotwise-proxy-secret', 'test-proxy-secret')
+          .expect(200);
+      } finally {
+        delete process.env.PROXY_SECRET;
+      }
+    });
   });
 });
