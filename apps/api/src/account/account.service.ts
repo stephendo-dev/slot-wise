@@ -4,7 +4,6 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import argon2 from 'argon2';
 import { and, eq, ne } from 'drizzle-orm';
 import { createHash } from 'node:crypto';
 import type {
@@ -16,6 +15,7 @@ import type {
 import { uniqueViolation } from '../auth/auth.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { businesses, sessions, users } from '../db/schema.js';
+import { hashPassword, verifyPassword } from '../common/password.js';
 
 const DEMO_MESSAGE =
   'The demo account cannot change its password or email, or delete the business';
@@ -33,7 +33,7 @@ export class AccountService {
     input: PasswordChangeInput,
   ): Promise<void> {
     await this.confirm(session, input.currentPassword);
-    const passwordHash = await argon2.hash(input.newPassword);
+    const passwordHash = await hashPassword(input.newPassword);
     await this.database.db.transaction(async (tx) => {
       await tx
         .update(users)
@@ -89,7 +89,7 @@ export class AccountService {
       .select({ passwordHash: users.passwordHash })
       .from(users)
       .where(eq(users.id, session.user.id));
-    if (!row || !(await argon2.verify(row.passwordHash, password))) {
+    if (!row || !(await verifyPassword(row.passwordHash, password))) {
       throw new BadRequestException('The password is not right');
     }
   }
