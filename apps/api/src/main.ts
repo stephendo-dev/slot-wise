@@ -2,16 +2,15 @@ import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import type { NextFunction, Request, Response } from 'express';
 import { AppModule } from './app.module.js';
+import { clientAddress } from './common/client-address.js';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule);
-  // The rate limits key on the client address. In production a request passes
-  // two proxies: the Vercel rewrite (which sets X-Forwarded-For to the visitor)
-  // and Render's load balancer (which appends Vercel's address). TRUST_PROXY_HOPS
-  // is how many of them to trust: 2 on Render behind Vercel, 1 by default.
+  // The last fallback for the client address (src/common/client-address.ts):
+  // how many proxies to trust for req.ip. Local runs and tests use the default.
   app.set('trust proxy', Number(process.env.TRUST_PROXY_HOPS ?? 1));
   // Diagnostic, off by default: shows which forwarding headers reach the API,
-  // to set TRUST_PROXY_HOPS for the real proxy chain. Logs addresses, so it is
+  // and the address the rate limits use. Logs addresses, so it is
   // switched on only for a check and off again after.
   if (process.env.LOG_CLIENT_ADDRESS === '1') {
     app.use((req: Request, _res: Response, next: NextFunction) => {
@@ -25,6 +24,8 @@ async function bootstrap() {
               trueClientIp: req.headers['true-client-ip'],
               cfConnectingIp: req.headers['cf-connecting-ip'],
               xRealIp: req.headers['x-real-ip'],
+              fromWebProxy: req.headers['x-slotwise-client-ip'],
+              derived: clientAddress(req),
             },
           }),
         );

@@ -49,8 +49,8 @@ Configuration, names only (values live in GitHub, Render and Vercel, never in th
 | ------------------ | ------------------------------------------------------------------------------------------------------------------- |
 | GitHub Secrets     | `DATABASE_URL`, `RENDER_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `DEMO_RESET_SECRET` |
 | GitHub Variables   | `API_URL` (Render service), `WEB_URL` (Vercel production)                                                           |
-| Render environment | `DATABASE_URL`, `DEMO_RESET_SECRET`, `TRUST_PROXY_HOPS=2`                                                           |
-| Vercel env         | `API_URL`                                                                                                           |
+| Render environment | `DATABASE_URL`, `DEMO_RESET_SECRET`, `PROXY_SECRET`, `CLIENT_ADDRESS_HEADER=cf-connecting-ip`                       |
+| Vercel env         | `API_URL`, `PROXY_SECRET`                                                                                           |
 
 The image runs anywhere Docker does: `docker build -f apps/api/Dockerfile .` from the repository root.
 
@@ -84,7 +84,7 @@ pnpm db:down
 
 `GET /health` on the API returns the version and `database: up`, or `503` and `database: down`.
 
-Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout` and `GET /auth/me`. A session is a random token in an httpOnly, Secure, SameSite=Lax cookie; the database keeps only its SHA-256. Passwords are hashed with argon2id. Failed logins are limited to 5 per client address and email in 15 minutes, and the demo login to 20 per address in 15 minutes.
+Auth: `POST /auth/signup`, `/auth/login`, `/auth/logout` and `GET /auth/me`. A session is a random token in an httpOnly, Secure, SameSite=Lax cookie; the database keeps only its SHA-256. Passwords are hashed with argon2id. Failed logins are limited to 5 per client address and email in 15 minutes, and the demo login to 20 per address in 15 minutes. Behind Vercel and Cloudflare the API keys these limits on the address that the web app's proxy forwards with a shared secret (`apps/web/src/proxy.ts`), or else on Cloudflare's `cf-connecting-ip`, so a client cannot pick its own address.
 
 Checks, as CI runs them:
 

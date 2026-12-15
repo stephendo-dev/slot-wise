@@ -4,7 +4,6 @@ import {
   HttpCode,
   HttpException,
   HttpStatus,
-  Ip,
   NotFoundException,
   Post,
   Res,
@@ -16,6 +15,7 @@ import type { SessionInfo } from '@slotwise/shared';
 import { DemoLoginLimiter } from '../auth/login-rate-limiter.js';
 import { setSessionCookie } from '../auth/session-cookie.js';
 import { DemoService } from './demo.service.js';
+import { ClientAddress } from '../common/client-address.js';
 
 const digest = (value: string) => createHash('sha256').update(value).digest();
 
@@ -31,7 +31,7 @@ export class DemoController {
   @Post('login')
   @HttpCode(200)
   async login(
-    @Ip() address: string,
+    @ClientAddress() address: string,
     @Res({ passthrough: true }) res: unknown,
   ): Promise<SessionInfo> {
     // Every click makes a session row, so one address gets a fair number of them.
