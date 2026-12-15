@@ -41,18 +41,28 @@ flowchart LR
   reset -- "POST /demo/reset" --> api
 ```
 
+## Payments (Stripe, test mode)
+
+**Deposits.** An owner on Pro sets a deposit on any service. Booking it holds the slot as _awaiting payment_ (the database's overlap rule counts a hold like a booking) and sends the customer to Stripe's hosted Checkout. The booking is confirmed only when SlotWise has verified the payment with Stripe: through the signed `checkout.session.completed` webhook, or, when the customer is back before the webhook (the free API instance may be asleep), by asking Stripe about that session. Both paths run one idempotent step, and every webhook event id is stored, so a repeated event changes nothing. A hold not paid within about 30 minutes (Stripe's shortest Checkout expiry) ends and frees the slot, with or without the `checkout.session.expired` webhook. The dashboard shows each booking's deposit as paid, awaiting, not paid, or paid after the slot was taken (to refund in Stripe).
+
+**Plans.** Free: up to 2 active staff, no deposits. Pro, $19 a month: unlimited staff and deposits. The owner upgrades through Stripe Checkout and changes the card or cancels in Stripe's customer portal; `customer.subscription.*` webhooks keep the plan in step, and an older event never undoes a newer one. The demo salon is on Pro, and its _Colour_ service asks for a $10 deposit.
+
+**Try it** with the test card `4242 4242 4242 4242`, any future date and any CVC: book _Colour_ on the demo's booking page, or sign up and upgrade your own business. No real money moves.
+
+**Set-up.** All Stripe calls go through one gateway in the API (`apps/api/src/payments`); the tests use a fake for it, and sign their own webhook payloads so the signature check runs as in production. In the Stripe test dashboard: create a product "SlotWise Pro" with a $19 monthly price (`STRIPE_PRO_PRICE_ID`), and a webhook endpoint at `https://<API>/stripe/webhook` for `checkout.session.completed`, `checkout.session.async_payment_succeeded`, `checkout.session.expired`, `customer.subscription.created`, `.updated` and `.deleted` (its signing secret is `STRIPE_WEBHOOK_SECRET`). The web app needs no Stripe key. Without the keys the API still runs, and the deposit and plan endpoints answer 503.
+
 ## Deploy
 
 A green CI run of a push to `main` starts `.github/workflows/deploy.yml`: it applies the migrations to production, builds and pushes the API image to GHCR, deploys that image on Render and waits until `/health` reports the new commit, deploys the web app on Vercel, then checks `/api/health` through the web URL. `.github/workflows/demo-reset.yml` restores the demo every day at 03:00 UTC.
 
 Configuration, names only (values live in GitHub, Render and Vercel, never in the repository):
 
-| Where              | Names                                                                                                               |
-| ------------------ | ------------------------------------------------------------------------------------------------------------------- |
-| GitHub Secrets     | `DATABASE_URL`, `RENDER_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `DEMO_RESET_SECRET` |
-| GitHub Variables   | `API_URL` (Render service), `WEB_URL` (Vercel production)                                                           |
-| Render environment | `DATABASE_URL`, `DEMO_RESET_SECRET`, `PROXY_SECRET`, `CLIENT_ADDRESS_HEADER=cf-connecting-ip`                       |
-| Vercel env         | `API_URL`, `PROXY_SECRET`                                                                                           |
+| Where              | Names                                                                                                                                                                         |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| GitHub Secrets     | `DATABASE_URL`, `RENDER_DEPLOY_HOOK_URL`, `VERCEL_TOKEN`, `VERCEL_ORG_ID`, `VERCEL_PROJECT_ID`, `DEMO_RESET_SECRET`                                                           |
+| GitHub Variables   | `API_URL` (Render service), `WEB_URL` (Vercel production)                                                                                                                     |
+| Render environment | `DATABASE_URL`, `DEMO_RESET_SECRET`, `PROXY_SECRET`, `CLIENT_ADDRESS_HEADER=cf-connecting-ip`, `WEB_URL`, `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PRO_PRICE_ID` |
+| Vercel env         | `API_URL`, `PROXY_SECRET`                                                                                                                                                     |
 
 The image runs anywhere Docker does: `docker build -f apps/api/Dockerfile .` from the repository root.
 
