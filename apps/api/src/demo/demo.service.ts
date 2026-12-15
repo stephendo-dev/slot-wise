@@ -1,5 +1,4 @@
 import { Injectable } from '@nestjs/common';
-import argon2 from 'argon2';
 import { and, eq } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import { AuthService } from '../auth/auth.service.js';
@@ -22,6 +21,7 @@ import {
   DEMO_STAFF,
   DEMO_TIME_ZONE,
 } from './demo-seed.js';
+import { hashPassword } from '../common/password.js';
 
 @Injectable()
 export class DemoService {
@@ -112,7 +112,7 @@ export class DemoService {
     if (found) return found;
 
     // The demo owner has no usable password: it can only be entered through the demo button.
-    const passwordHash = await argon2.hash(randomBytes(32).toString('hex'));
+    const passwordHash = await hashPassword(randomBytes(32).toString('hex'));
     return db.transaction(async (tx) => {
       const [business] = await tx
         .insert(businesses)

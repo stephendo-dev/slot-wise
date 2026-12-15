@@ -3,7 +3,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import argon2 from 'argon2';
 import { and, eq, inArray, isNull } from 'drizzle-orm';
 import {
   hhmmToMinutes,
@@ -16,6 +15,7 @@ import {
 import { uniqueViolation } from '../auth/auth.service.js';
 import { DatabaseService } from '../db/database.service.js';
 import { staff, users, workingHours } from '../db/schema.js';
+import { hashPassword } from '../common/password.js';
 
 @Injectable()
 export class StaffService {
@@ -54,7 +54,7 @@ export class StaffService {
     input: StaffCreateInput,
   ): Promise<StaffView> {
     const passwordHash = input.password
-      ? await argon2.hash(input.password)
+      ? await hashPassword(input.password)
       : undefined;
     try {
       return await this.database.db.transaction(async (tx) => {

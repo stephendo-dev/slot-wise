@@ -164,6 +164,33 @@ describe('Auth and sessions (HTTP)', () => {
   });
 
   describe('login and logout', () => {
+    it('signs in with a hash made with older argon2 settings, and replaces that hash', async () => {
+      const body = newSignup();
+      await http().post('/auth/signup').send(body).expect(201);
+      // argon2's defaults (64 MiB, 3 passes, 4 lanes), as hashes made before the change.
+      const oldHash = await argon2.hash(PASSWORD);
+      await database.db
+        .update(users)
+        .set({ passwordHash: oldHash })
+        .where(eq(users.email, body.email));
+
+      await http()
+        .post('/auth/login')
+        .send({ email: body.email, password: PASSWORD })
+        .expect(200);
+
+      const [row] = await database.db
+        .select({ hash: users.passwordHash })
+        .from(users)
+        .where(eq(users.email, body.email));
+      expect(row!.hash).not.toBe(oldHash);
+      expect(row!.hash).toMatch(/^\$argon2id\$v=19\$m=19456,p=1,t=2\$/);
+      await http()
+        .post('/auth/login')
+        .send({ email: body.email, password: PASSWORD })
+        .expect(200);
+    });
+
     it('logs in with the right credentials', async () => {
       const { body } = await signUp();
       const res = await http()

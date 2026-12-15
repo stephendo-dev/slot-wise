@@ -6,7 +6,6 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import argon2 from 'argon2';
 import { and, eq, gt, lt } from 'drizzle-orm';
 import { createHash, randomBytes } from 'node:crypto';
 import {
@@ -18,6 +17,11 @@ import {
 import { DatabaseService } from '../db/database.service.js';
 import { businesses, sessions, users } from '../db/schema.js';
 import { LoginRateLimiter } from './login-rate-limiter.js';
+import {
+  hashPassword,
+  needsNewHash,
+  verifyPassword,
+} from '../common/password.js';
 
 export const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
@@ -26,7 +30,7 @@ const hashToken = (token: string) =>
 
 // Verified against when the email is unknown, so that a missing account and a
 // wrong password take the same time.
-const unknownAccountHash = argon2.hash(randomBytes(16).toString('hex'));
+const unknownAccountHash = hashPassword(randomBytes(16).toString('hex'));
 
 interface PgError {
   code?: string;
@@ -58,7 +62,7 @@ export class AuthService {
         'Choose a web address for your booking page',
       );
     }
-    const passwordHash = await argon2.hash(input.password);
+    const passwordHash = await hashPassword(input.password);
 
     try {
       return await this.database.db.transaction(async (tx) => {
@@ -113,13 +117,19 @@ export class AuthService {
       .where(eq(users.email, input.email));
 
     const hash = row?.user.passwordHash ?? (await unknownAccountHash);
-    const valid = await argon2.verify(hash, input.password);
+    const valid = await verifyPassword(hash, input.password);
     if (!row || !valid) {
       this.limiter.record(key);
       throw new UnauthorizedException('Invalid email or password');
     }
 
     this.limiter.reset(key);
+    if (needsNewHash(row.user.passwordHash)) {
+      await this.database.db
+        .update(users)
+        .set({ passwordHash: await hashPassword(input.password) })
+        .where(eq(users.id, row.user.id));
+    }
     await this.database.db
       .delete(sessions)
       .where(
